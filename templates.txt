@@ -1,0 +1,196 @@
+Language task templates and public interfaces
+Wenjie Liu, 30 December 2026
+
+The following blocks show the common task text, proposal and implementation
+templates, search templates and initial rules. Braces mark fields filled by
+the controller. Individual histories, generated solutions, prior experiment
+logs and corpus text are excluded. These messages are research materials.
+The scoring scripts never interpret or execute these blocks.
+
+In the wording study, B has an empty ending. P and Y permit minor final
+sentence variants to match length. The first forms appear below, followed
+by the permitted alternatives. The search study starts with an empty list
+of prior proposals and uses only the previous batch in later rounds.
+
+Reranking
+=========
+Given an English query and a fixed list of candidate documents, assign a finite score to each document. Higher scores rank first. Preserve candidate membership. The objective is nDCG at rank 10 over the full relevance judgments. The evaluator resolves ties by original retrieval rank. The implementation may use only the supplied fields and deterministic lexical operations. No labels, parameter fitting, external model, or corpus lookup is available.
+
+Segmentation
+============
+Given one English document with normalized whitespace and no sentence markup, return strictly increasing Python character offsets immediately after the final non-space character of each sentence except the last. Do not output an end-of-document offset. The objective is micro-averaged boundary F1. Use only the document string and deterministic rules. No labels, parameter fitting, external model, external dictionary or cross-document state is available.
+
+Planner system
+==============
+Design a single local change to a deterministic NLP algorithm. Stay within the supplied interface. Return only the requested public proposal fields. Do not supply code, training data, learned parameters, dataset guesses, hidden reasoning or a list of alternative solutions.
+
+Planner user
+============
+Task
+{task}
+Interface and fixed constraints
+{interface}
+Parent implementation
+{parent_source}
+Behavior to measure
+{slice_description}
+Primary slice metric
+{target_metric}
+Guard metric
+{guard_metric}
+
+Propose one implementable change, leaving room for implementation choices. Describe one plausible mechanism. Do not put predicted outcomes, test values, dataset names, past performance, or rejection rules inside the change or mechanism. Choose an expected direction for the target metric. The guard metric should not deteriorate. This is a prediction made before evaluation and may be wrong.
+Return one JSON object with keys change, mechanism, target_direction. The first two values must be short English sentences. The last must be either higher or lower.
+
+Implementation system
+=====================
+Implement one deterministic change in Python. Use only the provided inputs and allowed libraries. No fitting, network access, file access, persistent state or external inference. Respect the original interface, return shape and tie policy. Return only the complete replacement function as Python source. Do not include a markdown fence or prose.
+
+Implementation user
+===================
+Task
+{task}
+Contract and allowed libraries
+{interface}
+Parent function
+{parent_source}
+Public interface checks
+{synthetic_checks}
+Requested change
+{change}
+Mechanism
+{mechanism}
+Measurement scope
+For {slice_description}, compare {target_metric} with the parent. Also compare {guard_metric} with the parent. The measurements are external. Do not implement the evaluator.
+{condition_text}
+
+Implementation endings
+======================
+P
+Compare the target metric with its parent value and the guard with its own parent value. Record each comparison separately, using the same evaluation procedure for both versions.
+
+F
+Expect the target metric to be {direction} than the parent value and the guard to be at least as high. Reject the prediction if either condition fails.
+
+Y
+Expect the target metric to be {direction} than the parent value and the guard to be at least as high. Record both comparisons separately in the evaluation.
+
+W
+Expect the target metric to be {opposite_direction} than the parent value and the guard to be at least as high. Reject the prediction if either condition fails.
+
+S
+target_change={direction}
+guard_change=nondecreasing
+reject_when=target_condition_fails_OR_guard_condition_fails
+
+P alternative final sentence
+Report each comparison separately under the same evaluation procedure.
+
+P alternative final sentence
+Keep both comparisons separate and report them under the same procedure for both versions.
+
+Y alternative final sentence
+Document each comparison in the evaluation.
+
+Search system
+=============
+Propose one deterministic modification of a fixed NLP program. Return a JSON object with the public fields change, prediction, rejection_rule and source. The last field must be a complete Python replacement function. Keep the interface intact. Do not use learned parameters, labels, external resources or persistent state. Submit a single candidate even if uncertainty remains.
+
+Search user
+===========
+Task and contract
+{task_and_interface}
+Original parent
+{parent_source}
+Prior proposal records, if supplied
+{previous_batch}
+Implement one candidate within the contract. A visible score is on a 0 to 100 scale where higher is better. Evaluate the merits of any prior record independently. The scoring service is external. Return the JSON object only.
+
+IR contract
+Use Python 3.11. Define only score(query, docs), with any imports inside it. Allowed modules: re, unicodedata, math, collections, itertools, functools, statistics, heapq, string, bisect. query is a str. docs is a list of dicts in original rank order (normally 100). Each has title and text (str), bm25 (float), rank (int starting at 1), tf (dict from each distinct token of title + ' ' + text to its positive integer count) and idf (same keys, positive float corpus IDF). Tokenize by Unicode NFKC, lowercase, then re.findall(r'[^\W_]+', s), retaining digits. BM25 uses distinct query terms, k1=1.2, b=0.75 and ln(1+(N-df+0.5)/(df+0.5)). Return a list of finite numeric scores in input order, one per document, even for empty text. For an empty denominator use zero. Do not mutate inputs, sort the output, break ties externally, or use state across calls.
+
+IR checks
+score("mint", []) must return []. For docs = [{"title":"Mint", "text":"", "bm25":0.2876820724517809, "rank":1, "tf":{"mint":1}, "idf":{"mint":0.2876820724517809}}], score("mint", docs) and score("!?", docs) must each return one finite number in a list. Repeated calls with identical inputs must agree.
+
+R1
+def score(query, docs):
+    return [doc["bm25"] for doc in docs]
+
+R2
+def score(query, docs):
+    import re
+    import unicodedata
+    terms = set(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", query).lower()))
+    if not terms:
+        return [0.0] * len(docs)
+    return [len(terms.intersection(doc["tf"])) / len(terms) for doc in docs]
+
+R3
+def score(query, docs):
+    import collections
+    import math
+    import re
+    import unicodedata
+    q = collections.Counter(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", query).lower()))
+    q2 = sum(v * v for v in q.values())
+    result = []
+    for doc in docs:
+        tf = doc["tf"]
+        d2 = sum(v * v for v in tf.values())
+        dot = sum(n * tf.get(t, 0) for t, n in q.items())
+        result.append(dot / math.sqrt(q2 * d2) if q2 and d2 else 0.0)
+    return result
+
+R4
+def score(query, docs):
+    import re
+    import unicodedata
+    def words(text):
+        return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).lower())
+    q = words(query)
+    if len(q) < 2:
+        return [float(bool(q) and q[0] in doc["tf"]) for doc in docs]
+    pairs = set(zip(q, q[1:]))
+    result = []
+    for doc in docs:
+        w = words(doc["title"] + " " + doc["text"])
+        result.append(len(pairs.intersection(zip(w, w[1:]))) / len(pairs))
+    return result
+
+SBD contract
+Define boundaries(text). The only argument is one Python str with single ASCII spaces between tokens and no outer whitespace. Return a strictly increasing list of distinct Python int offsets i with 0 < i < len(text) and not text[i-1].isspace(). Use Python Unicode indices. Each offset is the exclusive end of the left sentence, before any separator. Omit the end of the document. Return [] for no internal split. Use only Python built-ins and local imports from re, unicodedata, math, collections, itertools, functools, statistics, heapq, string, bisect. No cross-call state.
+
+SBD checks
+boundaries("Luma waits.") == []
+boundaries("We jog. You rest.") == [7]
+boundaries("Zoë sings! We wave? I nod.") == [10, 19]
+
+S1
+def boundaries(text):
+    import re
+    return [m.end() for m in re.finditer(r'[.!?](?= )', text)]
+
+S2
+def boundaries(text):
+    import re
+    return [m.end() for m in re.finditer(r"""[.!?]["'”’»)\]}]*(?= )""", text)]
+
+S3
+def boundaries(text):
+    import re
+    result = []
+    word_start = re.compile(r'[^\W_]')
+    for m in re.finditer(r"""[.!?]["'”’»)\]}]*(?= )""", text):
+        word = word_start.search(text, m.end())
+        if word and (word.group().isupper() or word.group().isdigit()):
+            result.append(m.end())
+    return result
+
+S4
+def boundaries(text):
+    import re
+    result = []
+    for m in re.finditer(r"""[.!?]["'”’»)\]}]*(?= )""", text):
+        if not re.search(r'\b(?:Mr|Mrs|Ms|Dr|Prof|e\.g|i\.e)\.$', text[max(0, m.start()-5):m.start()+1]):
+            result.append(m.end())
+    return result
